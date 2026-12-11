@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from functools import cmp_to_key
 
-import orjson
+import pydantic_core
 
 
 def js_string(value: object) -> str:
@@ -149,26 +149,37 @@ def js_stringify(value: object) -> str:
 
 
 def js_stringify_bytes(value: object) -> bytes:
-    """`js_stringify(value)` as UTF-8, from orjson whenever orjson writes the same text as V8.
+    """`js_stringify(value)` as UTF-8, from pydantic_core whenever it writes the same text as V8.
 
-    orjson refuses lone surrogates and, with `OPT_STRICT_INTEGER`, integers past 2**53. It writes floats
-    in its own notation (`1.0`, `-0.0`, `1e+20`) and keeps an object's insertion order where V8 puts
-    array-index keys first. Output that might hold either goes through `js_stringify` instead.
+    pydantic_core refuses lone surrogates. It writes floats in its own notation (`1.0`, `-0.0`,
+    `1e+20`), integers past 2**53 digit for digit, and keeps an object's insertion order where V8 puts
+    array-index keys first. Output that might hold any of those goes through `js_stringify` instead.
     """
     try:
-        text = orjson.dumps(value, option=orjson.OPT_STRICT_INTEGER)
-    except TypeError:
+        text = pydantic_core.to_json(value, inf_nan_mode="null")
+    except pydantic_core.PydanticSerializationError:
         return js_stringify(value).encode()
     return js_stringify(value).encode() if _may_differ(text) else text
 
 
+# Each ASCII digit as `0` and every other byte as a space, so a long run of digits is one substring test.
+_DIGIT_RUNS = bytes(ord("0") if 0x30 <= b <= 0x39 else ord(" ") for b in range(256))
+# 2**53 has 16 digits, so a shorter run is an integer JavaScript holds exactly.
+_LONG_INTEGER = b"0" * 16
+
+
 def _may_differ(text: bytes) -> bool:
-    """Whether orjson's `text` might hold a float or an array-index key. False positives only cost time."""
+    """Whether `text` might hold a float, an integer past 2**53 or an array-index key.
+
+    False positives only cost time.
+    """
     if b'\\"' in text:  # an escaped quote, so splitting on quotes no longer finds the strings
         return True
     parts = text.split(b'"')
     outside = b"".join(parts[0::2])
     if b"." in outside or outside.count(b"e") != outside.count(b"true") + outside.count(b"false"):
+        return True
+    if _LONG_INTEGER in outside.translate(_DIGIT_RUNS):
         return True
     # With the digits gone, a key of digits alone is an empty key: one scan rather than one per digit.
     if b'"":' not in text.translate(None, b"0123456789"):
