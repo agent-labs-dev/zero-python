@@ -37,7 +37,7 @@ json_with_any_text = st.recursive(
 )
 
 
-# The cases where orjson's text could differ from V8's: array-index keys, keys that only end in a digit,
+# The cases where pydantic_core's text could differ from V8's: array-index keys, keys that only end in a digit,
 # floats, integers past 2**53 and escaped quotes.
 @example({"b": 1, "1": [2], "0": {"10": 3}})
 @example({"id1": 1, "s": "1.5e3"})

@@ -12,7 +12,7 @@ Upstream's oracle runs on Node 24. Other JavaScript runtimes word these messages
 import json
 from typing import NoReturn
 
-import orjson
+import pydantic_core
 
 from zero_server.shared.json import JSONValue
 
@@ -58,21 +58,14 @@ def parse_json(text: str) -> JSONValue:
 def parse_body(body: bytes) -> JSONValue:
     """`await request.json()` for a request whose body is `body`.
 
-    orjson parses what it can. It refuses invalid UTF-8, lone surrogates, numbers past the double range
-    and deep nesting, all of which take the `json` path to keep upstream's results and messages. It also
-    reads an integer past 64 bits as a float, where `json` keeps the int, so a run of 19 digits anywhere
-    takes that path too.
+    pydantic_core's parser reads what it can, as `json` would. It refuses invalid UTF-8, lone surrogates,
+    `NaN`, the infinities and nesting past 200 levels, all of which take the `json` path to keep upstream's
+    results and messages.
     """
-    if _LONG_INTEGER not in body.translate(_DIGIT_RUNS):
-        try:
-            return orjson.loads(body.removeprefix(_BOM).removeprefix(_BOM))
-        except orjson.JSONDecodeError:
-            pass
-    return parse_json(decode_body(body))
-
-
-_DIGIT_RUNS = bytes(ord("0") if chr(b).isdigit() and b < 128 else ord(" ") for b in range(256))
-_LONG_INTEGER = b"0" * 19
+    try:
+        return pydantic_core.from_json(body.removeprefix(_BOM).removeprefix(_BOM), allow_inf_nan=False)
+    except ValueError:
+        return parse_json(decode_body(body))
 
 
 _EOS = -1
