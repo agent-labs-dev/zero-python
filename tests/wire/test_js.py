@@ -42,6 +42,7 @@ json_with_any_text = st.recursive(
 @example({"b": 1, "1": [2], "0": {"10": 3}})
 @example({"id1": 1, "s": "1.5e3"})
 @example([1.0, -0.0, 1e20, 1e-6, 2**53])
+@example({"n": [2**53, -(2**60), 10**30]})
 @example({"x\\": '"'})
 @given(json_with_any_text | json_values)
 def test_matches_json_stringify(harness: Harness, value: Any) -> None:
